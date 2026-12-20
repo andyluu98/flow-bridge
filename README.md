@@ -1,0 +1,66 @@
+# flow-bridge
+
+MCP server for Claude Code (and other MCP clients) that drives **Google Flow** (flow.google.com) in your own signed-in Chrome window: generate images and video clips, remove backgrounds with Flow's own tool, and download every result to your disk automatically.
+
+MCP server cho Claude Code: tạo ảnh, tạo video, tách nền bằng Google Flow trong cửa sổ Chrome đã đăng nhập của chính bạn, tự tải kết quả về máy.
+
+- No Playwright, no browser extension: a dedicated Chrome profile driven over the Chrome DevTools Protocol, clicking Flow's real buttons.
+- Uses your own Google account and Flow quota. Image generation shows 0 credits; video uses Flow credits and every video call takes a `max_credits` cap.
+- It does not bypass anything: if Flow's anti-abuse check refuses a request, the tool stops and reports it.
+
+## Requirements
+
+- Node.js 22+
+- Google Chrome
+- A Google account that can use Flow
+
+## Install
+
+```bash
+git clone https://github.com/<you>/flow-bridge.git
+cd flow-bridge
+npm install
+claude mcp add --scope user flow-bridge -- node /absolute/path/to/flow-bridge/src/index.js
+```
+
+First run: call `flow_open` (or `node src/cli.js status`). A Chrome window opens with a fresh profile in `~/.flow-bridge/chrome-profile`; sign in to Google there once. Leave that window running (minimised is fine, the tool restores it when it needs to draw).
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `flow_status` | Signed in? Which Flow project? Recent jobs |
+| `flow_open` | Open / bring up the Flow Chrome window (to sign in) |
+| `flow_generate_image` | Image from a prompt; optional `reference_images` (product photos, up to 14) or `character`; `aspect_ratio`, `variants` 1-4 |
+| `flow_generate_video` | Clip from a prompt; optional references, `character`, or `start_frame` / `end_frame`; `resolution` 360p/720p; **`max_credits` required** |
+| `flow_remove_background` | Flow's Select → Extract → Remove background; saves a transparent PNG. `target` names the object to keep ("mug", "bottle"), or `point` [x, y] in 0..1 |
+| `flow_character_save` / `flow_characters` | Local character library (reference pictures + description) for consistent faces and outfits |
+| `flow_wait` | Collect a job that took longer than one call (videos usually do) |
+
+Results land in `output/YYYY-MM-DD/HHMMSS_name.png|mp4`, characters in `library/characters/<name>/`.
+
+## CLI (for testing)
+
+```bash
+node src/cli.js status
+node src/cli.js gen "A product photo of a ceramic mug on a wooden table" --ar 1:1 --n 2 --name mug
+node src/cli.js gen "Place this exact product on a beach" --ref ./product.png
+node src/cli.js gen "Linh holding the mug in a cafe" --char Linh --ar 4:5
+node src/cli.js video "Slow push-in on a steaming mug" --ar 16:9 --res 360p --max 15
+node src/cli.js nobg ./output/2026-01-01/120000_mug.png --target mug
+```
+
+`FLOW_BRIDGE_DEBUG=1` prints step timings. `node shot.mjs out.jpg` saves a screenshot of the Flow tab.
+
+Environment: `FLOW_BRIDGE_HOME`, `FLOW_BRIDGE_OUT`, `FLOW_BRIDGE_LIBRARY`, `FLOW_BRIDGE_PORT` (default 9333), `FLOW_BRIDGE_CHROME`.
+
+## Notes and limits
+
+- **Visible watermark**: Flow adds a small sparkle mark on images and clips. Google offers an official setting to turn it off (Settings → Media Watermark) on eligible plans; where your plan does not offer it, this tool downloads the files as Flow provides them and does not alter them.
+- **Background removal** keeps the one segment Flow selects. Products work well; on people Flow segments body parts (hair, jacket), so the result is the part, not the whole person.
+- Selectors follow Flow's English UI (the tab is opened with `?hl=en`) and live in `src/flow.js`. If Flow changes its UI and a step reports "could not find ...", update the matching name there.
+- Chrome 136+ does not allow DevTools control of your everyday profile, which is why a separate profile is used.
+
+## License
+
+MIT

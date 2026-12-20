@@ -1,0 +1,19 @@
+{
+  "name": "flow-bridge",
+  "version": "0.2.0",
+  "description": "MCP server: generate images and videos and remove backgrounds with Google Flow in your own signed-in Chrome window, downloading results automatically",
+  "license": "MIT",
+  "type": "module",
+  "main": "src/index.js",
+  "bin": { "flow-bridge": "src/index.js" },
+  "scripts": {
+    "start": "node src/index.js",
+    "status": "node src/cli.js status",
+    "gen": "node src/cli.js gen"
+  },
+  "engines": { "node": ">=22" },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "zod": "^4.0.0"
+  }
+}
