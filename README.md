@@ -56,7 +56,16 @@ node src/cli.js edit "Render this 3D model as a photo; keep every shape and the 
 
 `FLOW_BRIDGE_DEBUG=1` prints step timings. `node shot.mjs out.jpg` saves a screenshot of the Flow tab.
 
-Environment: `FLOW_BRIDGE_HOME`, `FLOW_BRIDGE_OUT`, `FLOW_BRIDGE_LIBRARY`, `FLOW_BRIDGE_PORT` (default 9333), `FLOW_BRIDGE_CHROME`, `FLOW_BRIDGE_SHOW`, `FLOW_BRIDGE_REMOVE_WATERMARK`.
+Environment: `FLOW_BRIDGE_HOME`, `FLOW_BRIDGE_OUT`, `FLOW_BRIDGE_LIBRARY`, `FLOW_BRIDGE_PORT` (default 9333), `FLOW_BRIDGE_CHROME`, `FLOW_BRIDGE_SHOW`, `FLOW_BRIDGE_REMOVE_WATERMARK`, `FLOW_BRIDGE_SHOW_IMAGES`.
+
+### Returning images to Claude (token cost)
+
+By default the image tools return only JSON with the saved file paths (a few dozen tokens). To have the pictures themselves sent back so Claude can look at them (roughly 1,500 tokens per 1024px image), either:
+
+- set `FLOW_BRIDGE_SHOW_IMAGES=1` for the server (for example `claude mcp add --scope user -e FLOW_BRIDGE_SHOW_IMAGES=1 flow-bridge -- node /path/to/src/index.js`), or
+- pass `show_images: true` on a single call.
+
+`show_images: false` on a call always wins over the server setting. Videos are never sent back, only their paths.
 
 ## Notes and limits
 

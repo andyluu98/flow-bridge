@@ -18,6 +18,11 @@ const MIME = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
 const removeWatermark = z.boolean().optional().describe("Mặc định bật: tự xóa logo Flow trên tệp tải về, giữ bản gốc và trả bản _clean nếu nhận diện được logo. Đặt false để giữ nguyên tệp tải về.");
 const downloadSize = z.enum(["1K", "2K", "4K", "8K"]).optional().describe('Kích thước tải về theo menu Download của Flow: "1K" là bản gốc (mặc định); 2K, 4K, 8K là bản gốc hoặc bản upscale tùy gói Flow');
 
+// Sending each picture back costs roughly 1,500 tokens per 1024px image. Off by default: tools return file paths only.
+// FLOW_BRIDGE_SHOW_IMAGES=1 turns it on for the whole server; show_images on a call overrides either way.
+const SHOW_IMAGES_DEFAULT = process.env.FLOW_BRIDGE_SHOW_IMAGES === "1";
+const wantImages = (v) => (v === undefined ? SHOW_IMAGES_DEFAULT : v);
+
 function withImages(result, show) {
   const out = text(result);
   if (show && result.files) {
@@ -63,14 +68,14 @@ server.registerTool(
       download_size: downloadSize,
       remove_watermark: removeWatermark,
       wait_seconds: z.number().int().min(0).max(55).optional().describe("Chờ tối đa bao nhiêu giây (mặc định 45)"),
-      show_images: z.boolean().optional().describe("Trả kèm ảnh để Claude xem luôn (mặc định true)"),
+      show_images: z.boolean().optional().describe("Trả kèm ảnh để Claude xem (tốn token). Mặc định theo FLOW_BRIDGE_SHOW_IMAGES, không đặt thì tắt"),
     },
   },
   async (input) => {
     try {
       const job = submit(input);
       const res = await wait(job.id, input.wait_seconds ?? 45);
-      return withImages(res, input.show_images !== false);
+      return withImages(res, wantImages(input.show_images));
     } catch (e) {
       return fail(e);
     }
@@ -93,13 +98,13 @@ server.registerTool(
       download_size: downloadSize,
       remove_watermark: removeWatermark,
       wait_seconds: z.number().int().min(0).max(55).optional().describe("Chờ tối đa bao nhiêu giây (mặc định 50)"),
-      show_images: z.boolean().optional().describe("Trả kèm ảnh để Claude xem luôn (mặc định true)"),
+      show_images: z.boolean().optional().describe("Trả kèm ảnh để Claude xem (tốn token). Mặc định theo FLOW_BRIDGE_SHOW_IMAGES, không đặt thì tắt"),
     },
   },
   async (input) => {
     try {
       const job = submit(input, "edit");
-      return withImages(await wait(job.id, input.wait_seconds ?? 50), input.show_images !== false);
+      return withImages(await wait(job.id, input.wait_seconds ?? 50), wantImages(input.show_images));
     } catch (e) {
       return fail(e);
     }
@@ -155,13 +160,13 @@ server.registerTool(
       name: z.string().optional(),
       remove_watermark: removeWatermark,
       wait_seconds: z.number().int().min(0).max(55).optional(),
-      show_images: z.boolean().optional(),
+      show_images: z.boolean().optional().describe("Trả kèm ảnh để Claude xem (tốn token). Mặc định theo FLOW_BRIDGE_SHOW_IMAGES, không đặt thì tắt"),
     },
   },
   async (input) => {
     try {
       const job = submit(input, "nobg");
-      return withImages(await wait(job.id, input.wait_seconds ?? 50), input.show_images !== false);
+      return withImages(await wait(job.id, input.wait_seconds ?? 50), wantImages(input.show_images));
     } catch (e) {
       return fail(e);
     }
@@ -175,12 +180,12 @@ server.registerTool(
     inputSchema: {
       job_id: z.string(),
       wait_seconds: z.number().int().min(0).max(55).optional(),
-      show_images: z.boolean().optional(),
+      show_images: z.boolean().optional().describe("Trả kèm ảnh để Claude xem (tốn token). Mặc định theo FLOW_BRIDGE_SHOW_IMAGES, không đặt thì tắt"),
     },
   },
   async ({ job_id, wait_seconds, show_images }) => {
     try {
-      return withImages(await wait(job_id, wait_seconds ?? 45), show_images !== false);
+      return withImages(await wait(job_id, wait_seconds ?? 45), wantImages(show_images));
     } catch (e) {
       return fail(e);
     }
