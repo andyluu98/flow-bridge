@@ -3,7 +3,7 @@
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync, openSync, readSync, closeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
-import { DOWNLOAD_DIR, FLOW_URL, HOME, OUTPUT_DIR, ensureRendering, getPage, navigate, setDownloads } from "./chrome.js";
+import { DOWNLOAD_DIR, FLOW_URL, HOME, OUTPUT_DIR, ensureRendering, getPage, navigate, setDownloads, showWindow } from "./chrome.js";
 import { sleep } from "./page.js";
 import { cleanDownloadedMedia, updateChromeDownload } from "./watermark.js";
 
@@ -42,7 +42,11 @@ export async function status() {
     out.account = await p.eval(`(document.querySelector('[aria-label^="Google Account:"]')?.getAttribute("aria-label")||"").replace(/^Google Account:\\s*/,"")`).catch(() => "");
     out.composer = await p.eval(`window.__fb.first({role:"button",name:"Settings trigger"},false)?.name || ""`).catch(() => "");
   }
-  if (!signedIn) out.hint = "Chưa đăng nhập: đăng nhập Google trong cửa sổ Chrome của flow-bridge rồi thử lại.";
+  if (!signedIn) {
+    // Signing in is the one step that needs the window on screen.
+    await showWindow(p).catch(() => {});
+    out.hint = "Chưa đăng nhập: cửa sổ Chrome của flow-bridge đã hiện lên, đăng nhập Google ở đó rồi thử lại. Lần tạo ảnh/video sau cửa sổ tự ẩn.";
+  }
   return out;
 }
 
@@ -73,7 +77,10 @@ async function dismiss(p) {
 
 async function ensureProject(p) {
   let url = await p.url();
-  if (/\/about|accounts\.google\.com/.test(url)) throw new Error("Chưa đăng nhập Flow. Mở cửa sổ Chrome của flow-bridge và đăng nhập Google một lần.");
+  if (/\/about|accounts\.google\.com/.test(url)) {
+    await showWindow(p).catch(() => {});
+    throw new Error("Chưa đăng nhập Flow: cửa sổ Chrome của flow-bridge đã hiện lên, đăng nhập Google một lần ở đó rồi chạy lại.");
+  }
   const saved = loadState().projectUrl;
   if (!/\/project\/[0-9a-f-]{36}/.test(url)) {
     if (saved) await navigate(p, withEn(saved));

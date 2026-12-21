@@ -8,7 +8,7 @@ import { z } from "zod";
 import { status } from "./flow.js";
 import { submit, wait, listJobs } from "./jobs.js";
 import { saveCharacter, listCharacters } from "./characters.js";
-import { OUTPUT_DIR, getPage } from "./chrome.js";
+import { OUTPUT_DIR, getPage, showWindow } from "./chrome.js";
 
 const server = new McpServer({ name: "flow-bridge", version: "0.3.0" });
 
@@ -214,11 +214,16 @@ server.registerTool(
 
 server.registerTool(
   "flow_open",
-  { description: "Mở (hoặc đưa lên trước) cửa sổ Chrome của flow-bridge ở trang Google Flow, ví dụ để người dùng đăng nhập.", inputSchema: {} },
+  {
+    description:
+      "Đưa cửa sổ Chrome của flow-bridge lên màn hình ở trang Google Flow, ví dụ để người dùng đăng nhập hoặc xem. " +
+      "Bình thường cửa sổ chạy ngầm ngoài màn hình; lần tạo ảnh/video kế tiếp nó tự ẩn lại.",
+    inputSchema: {},
+  },
   async () => {
     try {
       const p = await getPage();
-      await p.send("Page.bringToFront");
+      await showWindow(p);
       return text({ url: await p.url() });
     } catch (e) {
       return fail(e);

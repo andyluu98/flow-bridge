@@ -1,4 +1,5 @@
-// Starts (or reuses) a visible Chrome with its own profile and a local DevTools port, and hands back the Flow tab.
+// Starts (or reuses) a Chrome with its own profile and a local DevTools port, and hands back the Flow tab.
+// The window runs off-screen in the background and only comes on screen to sign in (see hideWindow / showWindow).
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
@@ -69,12 +70,14 @@ export async function launchChrome() {
 
 let cdp = null;
 let page = null;
+let justLaunched = false;
 
 async function browser() {
   if (cdp && !cdp.closed) return cdp;
   let info = await versionInfo();
   if (!info) {
     await launchChrome();
+    justLaunched = true;
     await sleep(3000);
     info = await versionInfo();
   }
@@ -104,6 +107,12 @@ export async function getPage() {
   await page.send("Page.enable");
   await page.send("Runtime.enable");
   await page.send("DOM.enable");
+  // A freshly started Chrome opens on screen. Park it right away once this profile has been used with Flow
+  // (state.json is written after the first project); on the very first run it stays visible for signing in.
+  if (justLaunched) {
+    justLaunched = false;
+    if (HIDDEN && existsSync(join(HOME, "state.json"))) await hideWindow(page).catch(() => {});
+  }
   return page;
 }
 
@@ -121,9 +130,42 @@ export async function setDownloads(dir = DOWNLOAD_DIR) {
   return c;
 }
 
-// A minimised window draws nothing, so clicks and screenshots stall. Restore it (behind other windows is fine).
+// Background mode (default): the window is parked far off-screen. It is not minimised, because a minimised window
+// draws nothing and clicks stall; off-screen it keeps drawing (document stays "visible"). Chrome clamps the position
+// to about -13107. flow_open, or a page that needs signing in, brings it back. FLOW_BRIDGE_SHOW=1 keeps it on screen.
+// Headless mode is not used: Google may treat a headless browser as automated and refuse to generate.
+export const HIDDEN = process.env.FLOW_BRIDGE_SHOW !== "1";
+const OFF_SCREEN = -13000;
+
+const windowOf = (p) => p.cdp.send("Browser.getWindowForTarget", { targetId: p.targetId });
+
+export async function hideWindow(p) {
+  const { windowId, bounds } = await windowOf(p);
+  if (bounds.windowState !== "normal") {
+    await p.cdp.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "normal" } });
+    await sleep(800);
+  }
+  if (bounds.windowState !== "normal" || bounds.left > OFF_SCREEN / 2) {
+    await p.cdp.send("Browser.setWindowBounds", { windowId, bounds: { left: OFF_SCREEN, top: OFF_SCREEN, width: 1600, height: 1000 } });
+    await sleep(300);
+  }
+}
+
+export async function showWindow(p) {
+  const { windowId, bounds } = await windowOf(p);
+  if (bounds.windowState !== "normal") {
+    await p.cdp.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "normal" } });
+    await sleep(500);
+  }
+  await p.cdp.send("Browser.setWindowBounds", { windowId, bounds: { left: 80, top: 60, width: 1400, height: 900 } });
+  await p.send("Page.bringToFront");
+}
+
+// Before any job: park the window off-screen in background mode; otherwise just make sure it is not minimised
+// (behind other windows is fine).
 export async function ensureRendering(p) {
-  const { windowId, bounds } = await p.cdp.send("Browser.getWindowForTarget", { targetId: p.targetId });
+  if (HIDDEN) return hideWindow(p);
+  const { windowId, bounds } = await windowOf(p);
   if (bounds.windowState === "minimized") {
     await p.cdp.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "normal" } });
     await sleep(1500);

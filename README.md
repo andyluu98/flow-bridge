@@ -23,7 +23,7 @@ npm install
 claude mcp add --scope user flow-bridge -- node /absolute/path/to/flow-bridge/src/index.js
 ```
 
-First run: call `flow_open` (or `node src/cli.js status`). A Chrome window opens with a fresh profile in `~/.flow-bridge/chrome-profile`; sign in to Google there once. Leave that window running (minimised is fine, the tool restores it when it needs to draw).
+First run: call `flow_open` (or `node src/cli.js status`). A Chrome window opens with a fresh profile in `~/.flow-bridge/chrome-profile`; sign in to Google there once. After that the window runs in the background: every image or video job parks it off-screen, and a newly started Chrome is parked as soon as it opens. It comes back on screen only when Flow needs signing in, or when you call `flow_open`. Set `FLOW_BRIDGE_SHOW=1` to keep it on screen.
 
 ## Tools
 
@@ -56,7 +56,7 @@ node src/cli.js edit "Render this 3D model as a photo; keep every shape and the 
 
 `FLOW_BRIDGE_DEBUG=1` prints step timings. `node shot.mjs out.jpg` saves a screenshot of the Flow tab.
 
-Environment: `FLOW_BRIDGE_HOME`, `FLOW_BRIDGE_OUT`, `FLOW_BRIDGE_LIBRARY`, `FLOW_BRIDGE_PORT` (default 9333), `FLOW_BRIDGE_CHROME`.
+Environment: `FLOW_BRIDGE_HOME`, `FLOW_BRIDGE_OUT`, `FLOW_BRIDGE_LIBRARY`, `FLOW_BRIDGE_PORT` (default 9333), `FLOW_BRIDGE_CHROME`, `FLOW_BRIDGE_SHOW`, `FLOW_BRIDGE_REMOVE_WATERMARK`.
 
 ## Notes and limits
 
@@ -71,6 +71,7 @@ Environment: `FLOW_BRIDGE_HOME`, `FLOW_BRIDGE_OUT`, `FLOW_BRIDGE_LIBRARY`, `FLOW
 - **Background removal** keeps the one segment Flow selects. Products work well; on people Flow segments body parts (hair, jacket), so the result is the part, not the whole person.
 - Selectors follow Flow's English UI (the tab is opened with `?hl=en`) and live in `src/flow.js`. If Flow changes its UI and a step reports "could not find ...", update the matching name there.
 - Chrome 136+ does not allow DevTools control of your everyday profile, which is why a separate profile is used.
+- **Background window**: the window is moved far off-screen rather than minimised (a minimised window stops drawing, so clicks stall) or run headless (Google may treat a headless browser as automated). Chrome's icon stays in the taskbar; use `flow_open` to see the window, since clicking the icon restores it off-screen.
 
 ## License
 
