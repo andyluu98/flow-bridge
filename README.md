@@ -49,7 +49,7 @@ node src/cli.js gen "Place this exact product on a beach" --ref ./product.png
 node src/cli.js gen "Linh holding the mug in a cafe" --char Linh --ar 4:5
 node src/cli.js video "Slow push-in on a steaming mug" --ar 16:9 --res 360p --max 15
 node src/cli.js nobg ./output/2026-01-01/120000_mug.png --target mug
-node src/cli.js gen "A ceramic mug on a wooden table" --remove-watermark
+node src/cli.js gen "A ceramic mug on a wooden table" --keep-watermark
 node src/cli.js gen "A ceramic mug on a wooden table" --size 2K
 node src/cli.js edit "Render this 3D model as a photo; keep every shape and the camera" --image ./house.png --size 2K
 ```
@@ -64,7 +64,7 @@ Environment: `FLOW_BRIDGE_HOME`, `FLOW_BRIDGE_OUT`, `FLOW_BRIDGE_LIBRARY`, `FLOW
 - **Download size**: `1K` is the original. `2K` and `4K` are Flow's own upscales from the editor's Download menu, made on demand, so they take a little longer. `4K` is greyed out on lower Flow plans; the tool then stops with an error instead of downloading a smaller file.
 - **Usage limit**: Flow limits how many images an account can make in a period, even at 0 credits. When the editor shows "You've reached your usage limit", `flow_edit_image` and `flow_remove_background` stop with that message.
 
-- **Visible watermark**: Pass `remove_watermark: true` to `flow_generate_image`, `flow_edit_image`, `flow_generate_video`, or `flow_remove_background`. In the CLI, use `--remove-watermark` with `gen`, `edit`, `video`, or `nobg`. Set `FLOW_BRIDGE_REMOVE_WATERMARK=1` to enable it by default, and pass `remove_watermark: false` or `--keep-watermark` to override that default for a call.
+- **Visible watermark**: removed automatically from every download of `flow_generate_image`, `flow_edit_image`, `flow_generate_video` and `flow_remove_background`. Pass `remove_watermark: false` (CLI: `--keep-watermark`) to keep a file as downloaded, or set `FLOW_BRIDGE_REMOVE_WATERMARK=0` to turn it off by default. If the logo cannot be found or cleaning fails, the original file is returned and `watermark` gives the reason; the download itself never fails because of it.
 - Watermark processing uses the locally installed FlowZero extension's libraries inside a temporary Chrome context. On Windows, `flow-bridge` searches Chrome's standard profile folders for the extension. Set `FLOW_BRIDGE_WATERMARK_EXTENSION` to the extension's version directory (the folder containing `lib`) to use a specific installation. No extension installation is needed in the `flow-bridge` Chrome profile.
 - The original stays under `output`. If processing succeeds, `files` points to the new `_clean` file in the same format and `watermark` lists the status and original path. Processing targets the visible sparkle and supports source files up to 256 MiB.
 - When a native download is cleaned, its Chrome history entry opens the processed version under the same download name. If the logo cannot be confirmed or cleaning fails, the entry still opens the original. If updating Chrome's copy fails, the `_clean` file remains available under `output` and the result includes `chrome_history_error`.

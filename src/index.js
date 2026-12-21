@@ -15,7 +15,7 @@ const server = new McpServer({ name: "flow-bridge", version: "0.3.0" });
 const text = (obj) => ({ content: [{ type: "text", text: typeof obj === "string" ? obj : JSON.stringify(obj, null, 2) }] });
 const fail = (e) => ({ isError: true, content: [{ type: "text", text: e.message || String(e) }] });
 const MIME = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp" };
-const removeWatermark = z.boolean().optional().describe("Xử lý logo Flow nhìn thấy sau khi tải. Giữ bản gốc và tạo bản _clean nếu nhận diện được logo.");
+const removeWatermark = z.boolean().optional().describe("Mặc định bật: tự xóa logo Flow trên tệp tải về, giữ bản gốc và trả bản _clean nếu nhận diện được logo. Đặt false để giữ nguyên tệp tải về.");
 const downloadSize = z.enum(["1K", "2K", "4K", "8K"]).optional().describe('Kích thước tải về theo menu Download của Flow: "1K" là bản gốc (mặc định); 2K, 4K, 8K là bản gốc hoặc bản upscale tùy gói Flow');
 
 function withImages(result, show) {
@@ -171,7 +171,7 @@ server.registerTool(
 server.registerTool(
   "flow_wait",
   {
-    description: "Chờ một job Flow xong (tối đa wait_seconds) và trả đường dẫn tệp, kèm trạng thái xử lý watermark nếu đã bật.",
+    description: "Chờ một job Flow xong (tối đa wait_seconds) và trả đường dẫn tệp, kèm trạng thái xử lý logo (watermark).",
     inputSchema: {
       job_id: z.string(),
       wait_seconds: z.number().int().min(0).max(55).optional(),

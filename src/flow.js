@@ -648,7 +648,9 @@ async function generate(params, onProgress = () => {}) {
 }
 
 async function finishDownloads(p, downloads, type, removeWatermark, onProgress) {
-  if (!(removeWatermark ?? (process.env.FLOW_BRIDGE_REMOVE_WATERMARK === "1"))) {
+  // On by default: every download gets its visible Flow logo cleaned. remove_watermark: false or
+  // FLOW_BRIDGE_REMOVE_WATERMARK=0 keeps the file as downloaded.
+  if (!(removeWatermark ?? process.env.FLOW_BRIDGE_REMOVE_WATERMARK !== "0")) {
     return { files: downloads.map(({ file }) => file) };
   }
   const watermark = [];

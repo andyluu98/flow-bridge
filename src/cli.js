@@ -46,7 +46,7 @@ try {
       ? await generateVideo(buildParams({ ...opts, prompt: words.join(" ") }), log)
       : await removeBackground({ image: words.join(" "), target: opts.target, name: opts.name, remove_watermark: opts.remove_watermark }, log);
     console.log(JSON.stringify({ ...res, seconds: Math.round((Date.now() - t0) / 1000) }, null, 2));
-  } else console.log('Dùng: node src/cli.js status | gen "prompt" [--size 2K] | edit "prompt" --image path [--size 2K] | video "prompt" --max 15 | nobg path [--remove-watermark]');
+  } else console.log('Dùng: node src/cli.js status | gen "prompt" [--size 2K] | edit "prompt" --image path [--size 2K] | video "prompt" --max 15 | nobg path; logo tự xóa, thêm --keep-watermark để giữ nguyên');
 } catch (e) {
   console.error("LỖI:", e.message);
   process.exitCode = 1;
