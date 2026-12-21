@@ -1,10 +1,11 @@
 // Drives Google Flow's own composer to make images: settings, reference uploads, prompt, Start, wait, download.
 // Selectors follow Flow's English UI (the tab is always loaded with ?hl=en).
-import { copyFileSync, unlinkSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync, openSync, readSync, closeSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync, openSync, readSync, closeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { DOWNLOAD_DIR, FLOW_URL, HOME, OUTPUT_DIR, ensureRendering, getPage, navigate, setDownloads } from "./chrome.js";
 import { sleep } from "./page.js";
+import { cleanDownloadedMedia, updateChromeDownload } from "./watermark.js";
 
 const IMAGE_TIMEOUT_MS = 4 * 60_000;
 const VIDEO_TIMEOUT_MS = 12 * 60_000;
@@ -431,17 +432,6 @@ async function retryErrorTile(p) {
   return p.tryClick({ role: "button", name: "Retry", exact: true, within }, 2000);
 }
 
-// rename() cannot cross drives (profile downloads on C:, output on F:), so copy then remove our own temp file.
-function moveFile(src, dest) {
-  try {
-    renameSync(src, dest);
-  } catch (e) {
-    if (e.code !== "EXDEV") throw e;
-    copyFileSync(src, dest);
-    unlinkSync(src);
-  }
-}
-
 function sniffExt(file) {
   const h = Buffer.alloc(12);
   const fd = openSync(file, "r");
@@ -456,6 +446,13 @@ function sniffExt(file) {
   if (h.subarray(4, 8).toString("latin1") === "ftyp") return ".mp4";
   if (h[0] === 0x1a && h[1] === 0x45 && h[2] === 0xdf && h[3] === 0xa3) return ".webm";
   return ".bin";
+}
+
+function saveDownload(path, stem) {
+  const snapshot = statSync(path, { bigint: true });
+  const file = `${stem}${sniffExt(path)}`;
+  copyFileSync(path, file);
+  return { file, chromeDownload: { path, snapshot } };
 }
 
 async function waitDownloaded(before, timeoutMs) {
@@ -508,11 +505,7 @@ async function downloadTile(p, id, stem) {
     }
     const ev = await done;
     const file = ev?.filePath && existsSync(ev.filePath) ? ev.filePath : await waitDownloaded(before, 5000);
-    if (file) {
-      const dest = `${stem}${sniffExt(file)}`;
-      moveFile(file, dest);
-      return dest;
-    }
+    if (file) return saveDownload(file, stem);
   }
   // Fallback: fetch the picture the tile shows (may be smaller than the original).
   const data = await p.eval(`(async () => {
@@ -528,7 +521,7 @@ async function downloadTile(p, id, stem) {
   writeFileSync(tmp, Buffer.from(data, "base64"));
   const dest = `${stem}${sniffExt(tmp)}`;
   renameSync(tmp, dest);
-  return dest;
+  return { file: dest };
 }
 
 // ---------- main ----------
@@ -638,12 +631,33 @@ async function generate(params, onProgress = () => {}) {
   for (const [i, id] of ids.entries()) {
     onProgress(`Tải ${type === "video" ? "clip" : "ảnh"} ${i + 1}/${ids.length} về máy`);
     await sleep(1200);
-    const file = await downloadTile(p, id, ids.length > 1 ? `${base}_${i + 1}` : base);
-    saved.push({ id, file });
+    const download = await downloadTile(p, id, ids.length > 1 ? `${base}_${i + 1}` : base);
+    saved.push({ id, ...download });
   }
   remember(saved);
   await scrollTop(p);
-  return { files: saved.map((x) => x.file), credits, layout };
+  const result = await finishDownloads(p, saved, type, params.remove_watermark, onProgress);
+  if (result.watermark) {
+    const cleaned = saved.flatMap(({ id }, i) => result.watermark[i].status === "cleaned" ? [{ id, file: result.files[i] }] : []);
+    if (cleaned.length) remember(cleaned);
+  }
+  return { ...result, credits, layout };
+}
+
+async function finishDownloads(p, downloads, type, removeWatermark, onProgress) {
+  if (!(removeWatermark ?? (process.env.FLOW_BRIDGE_REMOVE_WATERMARK === "1"))) {
+    return { files: downloads.map(({ file }) => file) };
+  }
+  const watermark = [];
+  for (const [i, { file, chromeDownload }] of downloads.entries()) {
+    onProgress(`Kiểm tra và xử lý logo ${i + 1}/${downloads.length}`);
+    const result = await cleanDownloadedMedia(p.cdp, file, type);
+    if (result.status === "cleaned" && chromeDownload) {
+      Object.assign(result, await updateChromeDownload(chromeDownload, result.file));
+    }
+    watermark.push(result);
+  }
+  return { files: watermark.map(result => result.file), watermark };
 }
 
 export const generateImage = (params, onProgress) => generate({ ...params, type: "image" }, onProgress);
@@ -685,7 +699,7 @@ async function selectionLabel(p, baseline) {
   return names.find((n) => !baseline.has(n) && !EDITOR_BUTTONS.has(n) && !/NB\d|^Remove background|^Extract/.test(n)) || "";
 }
 
-export async function removeBackground({ image, media_id, target, point, name }, onProgress = () => {}) {
+export async function removeBackground({ image, media_id, target, point, name, remove_watermark }, onProgress = () => {}) {
   const p = await getPage();
   await ensureRendering(p);
   onProgress("Mở dự án Flow");
@@ -762,13 +776,17 @@ export async function removeBackground({ image, media_id, target, point, name },
   await sleep(2500);
 
   onProgress("Tải ảnh tách nền về máy");
-  const dest = await downloadEditorImage(p, name || `${label}-tach-nen`);
+  const download = await downloadEditorMedia(p, name || `${label}-tach-nen`);
   await p.tryClick({ role: "button", name: "Back button to go to previous page" }, 3000);
   await sleep(1500);
-  return { files: [dest], selected: label };
+  return { ...(await finishDownloads(p, [download], "image", remove_watermark, onProgress)), selected: label };
 }
 
 export async function downloadEditorImage(p, name) {
+  return (await downloadEditorMedia(p, name)).file;
+}
+
+async function downloadEditorMedia(p, name) {
   const c = await setDownloads();
   for (let attempt = 0; attempt < 3; attempt++) {
     const before = new Set(readdirSync(DOWNLOAD_DIR));
@@ -782,11 +800,7 @@ export async function downloadEditorImage(p, name) {
     }
     const ev = await Promise.race([done, sleep(original ? 90_000 : 8000).then(() => null)]);
     const file = ev?.filePath && existsSync(ev.filePath) ? ev.filePath : await waitDownloaded(before, 3000);
-    if (file) {
-      const dest = `${outStem(name)}${sniffExt(file)}`;
-      moveFile(file, dest);
-      return dest;
-    }
+    if (file) return saveDownload(file, outStem(name));
     await p.key("Escape");
     await sleep(1000);
   }

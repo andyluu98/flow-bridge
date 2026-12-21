@@ -15,6 +15,7 @@ const server = new McpServer({ name: "flow-bridge", version: "0.2.0" });
 const text = (obj) => ({ content: [{ type: "text", text: typeof obj === "string" ? obj : JSON.stringify(obj, null, 2) }] });
 const fail = (e) => ({ isError: true, content: [{ type: "text", text: e.message || String(e) }] });
 const MIME = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp" };
+const removeWatermark = z.boolean().optional().describe("Xử lý logo Flow nhìn thấy sau khi tải. Giữ bản gốc và tạo bản _clean nếu nhận diện được logo.");
 
 function withImages(result, show) {
   const out = text(result);
@@ -58,6 +59,7 @@ server.registerTool(
       variants: z.number().int().min(1).max(4).optional().describe("Số ảnh mỗi lượt, 1 đến 4 (mặc định 1)"),
       model: z.string().optional().describe('Model ảnh của Flow; mặc định "latest" (Nano Banana mới nhất)'),
       name: z.string().optional().describe("Tên ngắn đặt cho file ảnh"),
+      remove_watermark: removeWatermark,
       wait_seconds: z.number().int().min(0).max(55).optional().describe("Chờ tối đa bao nhiêu giây (mặc định 45)"),
       show_images: z.boolean().optional().describe("Trả kèm ảnh để Claude xem luôn (mặc định true)"),
     },
@@ -93,6 +95,7 @@ server.registerTool(
       model: z.string().optional().describe('Model video của Flow, ví dụ "Omni 1.2 Flash", "Veo 3.1 - Lite"'),
       max_credits: z.number().int().min(0).describe("Không tạo nếu Flow báo giá cao hơn số này"),
       name: z.string().optional(),
+      remove_watermark: removeWatermark,
       wait_seconds: z.number().int().min(0).max(55).optional(),
     },
   },
@@ -119,6 +122,7 @@ server.registerTool(
       target: z.string().optional(),
       point: z.array(z.number()).length(2).optional(),
       name: z.string().optional(),
+      remove_watermark: removeWatermark,
       wait_seconds: z.number().int().min(0).max(55).optional(),
       show_images: z.boolean().optional(),
     },
@@ -136,7 +140,7 @@ server.registerTool(
 server.registerTool(
   "flow_wait",
   {
-    description: "Chờ một job tạo ảnh của Flow xong (tối đa wait_seconds) và trả đường dẫn ảnh đã tải về.",
+    description: "Chờ một job Flow xong (tối đa wait_seconds) và trả đường dẫn tệp, kèm trạng thái xử lý watermark nếu đã bật.",
     inputSchema: {
       job_id: z.string(),
       wait_seconds: z.number().int().min(0).max(55).optional(),

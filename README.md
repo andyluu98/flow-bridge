@@ -4,7 +4,7 @@ MCP server for Claude Code (and other MCP clients) that drives **Google Flow** (
 
 MCP server cho Claude Code: tạo ảnh, tạo video, tách nền bằng Google Flow trong cửa sổ Chrome đã đăng nhập của chính bạn, tự tải kết quả về máy.
 
-- No Playwright, no browser extension: a dedicated Chrome profile driven over the Chrome DevTools Protocol, clicking Flow's real buttons.
+- Drives a dedicated Chrome profile over the Chrome DevTools Protocol by clicking Flow's buttons.
 - Uses your own Google account and Flow quota. Image generation shows 0 credits; video uses Flow credits and every video call takes a `max_credits` cap.
 - It does not bypass anything: if Flow's anti-abuse check refuses a request, the tool stops and reports it.
 
@@ -48,6 +48,7 @@ node src/cli.js gen "Place this exact product on a beach" --ref ./product.png
 node src/cli.js gen "Linh holding the mug in a cafe" --char Linh --ar 4:5
 node src/cli.js video "Slow push-in on a steaming mug" --ar 16:9 --res 360p --max 15
 node src/cli.js nobg ./output/2026-01-01/120000_mug.png --target mug
+node src/cli.js gen "A ceramic mug on a wooden table" --remove-watermark
 ```
 
 `FLOW_BRIDGE_DEBUG=1` prints step timings. `node shot.mjs out.jpg` saves a screenshot of the Flow tab.
@@ -56,7 +57,10 @@ Environment: `FLOW_BRIDGE_HOME`, `FLOW_BRIDGE_OUT`, `FLOW_BRIDGE_LIBRARY`, `FLOW
 
 ## Notes and limits
 
-- **Visible watermark**: Flow adds a small sparkle mark on images and clips. Google offers an official setting to turn it off (Settings → Media Watermark) on eligible plans; where your plan does not offer it, this tool downloads the files as Flow provides them and does not alter them.
+- **Visible watermark**: Pass `remove_watermark: true` to `flow_generate_image`, `flow_generate_video`, or `flow_remove_background`. In the CLI, use `--remove-watermark` with `gen`, `video`, or `nobg`. Set `FLOW_BRIDGE_REMOVE_WATERMARK=1` to enable it by default, and pass `remove_watermark: false` or `--keep-watermark` to override that default for a call.
+- Watermark processing uses the locally installed FlowZero extension's libraries inside a temporary Chrome context. On Windows, `flow-bridge` searches Chrome's standard profile folders for the extension. Set `FLOW_BRIDGE_WATERMARK_EXTENSION` to the extension's version directory (the folder containing `lib`) to use a specific installation. No extension installation is needed in the `flow-bridge` Chrome profile.
+- The original stays under `output`. If processing succeeds, `files` points to the new `_clean` file in the same format and `watermark` lists the status and original path. Processing targets the visible sparkle and supports source files up to 256 MiB.
+- When a native download is cleaned, its Chrome history entry opens the processed version under the same download name. If the logo cannot be confirmed or cleaning fails, the entry still opens the original. If updating Chrome's copy fails, the `_clean` file remains available under `output` and the result includes `chrome_history_error`.
 - **Background removal** keeps the one segment Flow selects. Products work well; on people Flow segments body parts (hair, jacket), so the result is the part, not the whole person.
 - Selectors follow Flow's English UI (the tab is opened with `?hl=en`) and live in `src/flow.js`. If Flow changes its UI and a step reports "could not find ...", update the matching name there.
 - Chrome 136+ does not allow DevTools control of your everyday profile, which is why a separate profile is used.

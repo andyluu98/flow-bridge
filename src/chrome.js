@@ -117,7 +117,7 @@ export async function navigate(p, url) {
 export async function setDownloads(dir = DOWNLOAD_DIR) {
   const c = await browser();
   mkdirSync(dir, { recursive: true });
-  await c.send("Browser.setDownloadBehavior", { behavior: "allowAndName", downloadPath: dir, eventsEnabled: true });
+  await c.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dir, eventsEnabled: true });
   return c;
 }
 

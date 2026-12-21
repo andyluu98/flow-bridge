@@ -51,6 +51,7 @@ export async function wait(id, seconds = 45) {
 export function view(job) {
   const out = { job_id: job.id, status: job.status, progress: job.progress };
   if (job.files) out.files = job.files;
+  if (job.watermark) out.watermark = job.watermark;
   if (job.credits !== undefined) out.credits = job.credits;
   if (job.selected) out.selected = job.selected;
   if (job.error) out.error = job.error;

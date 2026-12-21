@@ -18,6 +18,8 @@ for (let i = 0; i < rest.length; i++) {
   else if (a === "--res") opts.resolution = rest[++i];
   else if (a === "--max") opts.max_credits = Number(rest[++i]);
   else if (a === "--target") opts.target = rest[++i];
+  else if (a === "--remove-watermark") opts.remove_watermark = true;
+  else if (a === "--keep-watermark") opts.remove_watermark = false;
   else words.push(a);
 }
 
@@ -32,9 +34,9 @@ try {
     const log = (m) => console.error(`[${Math.round((Date.now() - t0) / 1000)}s] ${m}`);
     const res = cmd === "video"
       ? await generateVideo(buildParams({ ...opts, prompt: words.join(" ") }), log)
-      : await removeBackground({ image: words.join(" "), target: opts.target, name: opts.name }, log);
+      : await removeBackground({ image: words.join(" "), target: opts.target, name: opts.name, remove_watermark: opts.remove_watermark }, log);
     console.log(JSON.stringify({ ...res, seconds: Math.round((Date.now() - t0) / 1000) }, null, 2));
-  } else console.log('Dùng: node src/cli.js status | gen "prompt" [--ref file] [--char ten] [--ar 1:1] [--n 2]');
+  } else console.log('Dùng: node src/cli.js status | gen "prompt" | video "prompt" --max 15 | nobg path [--remove-watermark]');
 } catch (e) {
   console.error("LỖI:", e.message);
   process.exitCode = 1;
