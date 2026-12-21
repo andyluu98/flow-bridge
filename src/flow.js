@@ -627,11 +627,13 @@ async function generate(params, onProgress = () => {}) {
   const ids = await waitForMedia(p, before, variants, onProgress, type);
 
   const base = outStem(name || prompt);
+  const size = type === "image" ? params.download_size || "1K" : "1K";
   const saved = [];
   for (const [i, id] of ids.entries()) {
-    onProgress(`Tải ${type === "video" ? "clip" : "ảnh"} ${i + 1}/${ids.length} về máy`);
+    onProgress(`Tải ${type === "video" ? "clip" : "ảnh"} ${i + 1}/${ids.length} về máy${size === "1K" ? "" : ` (bản ${size})`}`);
     await sleep(1200);
-    const download = await downloadTile(p, id, ids.length > 1 ? `${base}_${i + 1}` : base);
+    const stem = ids.length > 1 ? `${base}_${i + 1}` : base;
+    const download = size === "1K" ? await downloadTile(p, id, stem) : await downloadUpscaled(p, id, stem, size);
     saved.push({ id, ...download });
   }
   remember(saved);
@@ -660,6 +662,17 @@ async function finishDownloads(p, downloads, type, removeWatermark, onProgress) 
   return { files: watermark.map(result => result.file), watermark };
 }
 
+// 2K / 4K come from the editor's Download menu (the grid tile's Download gives the original size).
+async function downloadUpscaled(p, id, stem, size) {
+  await openEditor(p, id);
+  try {
+    return await downloadEditorMedia(p, stem, size);
+  } finally {
+    await p.tryClick({ role: "button", name: "Back button to go to previous page" }, 3000);
+    await sleep(1500);
+  }
+}
+
 export const generateImage = (params, onProgress) => generate({ ...params, type: "image" }, onProgress);
 export const generateVideo = (params, onProgress) => generate({ ...params, type: "video" }, onProgress);
 
@@ -670,7 +683,7 @@ async function openEditor(p, id) {
   await scrollTop(p);
   const tile = await p.query({ css: within }, true);
   if (!tile) throw new Error("Không thấy ảnh này trong dự án Flow hiện tại.");
-  await p.click({ css: `${within} img` }, { label: "ảnh cần tách nền" });
+  await p.click({ css: `${within} img` }, { label: "ảnh cần sửa" });
   const ok = await p.waitUntil(async () => /\/edit\//.test(await p.url()), 15_000, 400);
   if (!ok) throw new Error("Không mở được trình sửa ảnh của Flow.");
   await sleep(1500);
@@ -699,11 +712,8 @@ async function selectionLabel(p, baseline) {
   return names.find((n) => !baseline.has(n) && !EDITOR_BUTTONS.has(n) && !/NB\d|^Remove background|^Extract/.test(n)) || "";
 }
 
-export async function removeBackground({ image, media_id, target, point, name, remove_watermark }, onProgress = () => {}) {
-  const p = await getPage();
-  await ensureRendering(p);
-  onProgress("Mở dự án Flow");
-  await ensureProject(p);
+// A picture made by flow-bridge is reused from the project; any other file is uploaded first.
+async function resolveMedia(p, { image, media_id }, onProgress) {
   let id = media_id;
   if (!id && image) {
     const hit = lookup(image);
@@ -718,6 +728,45 @@ export async function removeBackground({ image, media_id, target, point, name, r
     }
   }
   if (!id) throw new Error("Cần image (đường dẫn ảnh) hoặc media_id.");
+  return id;
+}
+
+// While Flow works the stage shows a percentage; when the new version is ready the stage pills (Edit, Animate) return.
+// The address sometimes changes to the new version and sometimes not, so it is not used as the signal.
+// A refusal shows as a "Failed" card in the editor's history rail. Older cards may already be there, so only a
+// count above the one taken before Start (refusalCount) means this request was refused.
+const REFUSAL = /You've reached your usage limit[^\n]*|unusual activity[^\n]*/gi;
+const refusalCount = async (p) => ((await p.eval("document.body.innerText")).match(REFUSAL) || []).length;
+
+async function waitEditorDone(p, what, refusalsBefore = 0) {
+  const t0 = Date.now();
+  let quiet = 0;
+  let sawBusy = false;
+  let refused = "";
+  // The percentage flickers on and off while Flow works, so wait for a long quiet spell after it was seen.
+  const grew = await p.waitUntil(async () => {
+    const body = await p.eval("document.body.innerText");
+    const refusals = body.match(REFUSAL) || [];
+    if (refusals.length > refusalsBefore) {
+      refused = refusals[0];
+      return true;
+    }
+    const busy = /\b\d{1,3}%/.test(body);
+    if (busy) sawBusy = true;
+    const ready = !busy && (await p.isVisible({ role: "button", name: "Download media" })) && (await p.isVisible({ role: "button", name: "Animate", exact: true }));
+    quiet = ready ? quiet + 1 : 0;
+    return quiet >= 6 && (sawBusy || Date.now() - t0 > 45_000);
+  }, 240_000, 1000);
+  if (refused) throw new Error(`Flow từ chối: ${refused.trim()}`);
+  if (!grew) throw new Error(`Flow chưa ${what} xong sau 4 phút.`);
+}
+
+export async function removeBackground({ image, media_id, target, point, name, remove_watermark }, onProgress = () => {}) {
+  const p = await getPage();
+  await ensureRendering(p);
+  onProgress("Mở dự án Flow");
+  await ensureProject(p);
+  const id = await resolveMedia(p, { image, media_id }, onProgress);
 
   onProgress("Mở trình sửa ảnh");
   await openEditor(p, id);
@@ -758,51 +807,88 @@ export async function removeBackground({ image, media_id, target, point, name, r
   onProgress(`Đã chọn: ${label}. Đang tách nền`);
   await p.click({ role: "button", name: "Extract", exact: true }, { label: "nút Extract" });
   await p.click({ role: "button", name: "^Remove background", regex: true }, { label: "Remove background" });
+  const refusalsBefore = await refusalCount(p);
   await p.click({ role: "button", name: "Done", exact: true }, { label: "nút Done" });
-  // While Flow works the stage shows a percentage; when the new version is ready the stage pills (Edit, Animate) return.
-  // The address sometimes changes to the new version and sometimes not, so it is not used as the signal.
-  const t0 = Date.now();
-  let quiet = 0;
-  let sawBusy = false;
-  // The percentage flickers on and off while Flow works, so wait for a long quiet spell after it was seen.
-  const grew = await p.waitUntil(async () => {
-    const busy = /\b\d{1,3}%/.test(await p.eval("document.body.innerText"));
-    if (busy) sawBusy = true;
-    const ready = !busy && (await p.isVisible({ role: "button", name: "Download media" })) && (await p.isVisible({ role: "button", name: "Animate", exact: true }));
-    quiet = ready ? quiet + 1 : 0;
-    return quiet >= 6 && (sawBusy || Date.now() - t0 > 45_000);
-  }, 240_000, 1000);
-  if (!grew) throw new Error("Flow chưa tách nền xong sau 4 phút.");
+  await waitEditorDone(p, "tách nền", refusalsBefore);
   await sleep(2500);
 
   onProgress("Tải ảnh tách nền về máy");
-  const download = await downloadEditorMedia(p, name || `${label}-tach-nen`);
+  const download = await downloadEditorMedia(p, outStem(name || `${label}-tach-nen`));
   await p.tryClick({ role: "button", name: "Back button to go to previous page" }, 3000);
   await sleep(1500);
   return { ...(await finishDownloads(p, [download], "image", remove_watermark, onProgress)), selected: label };
 }
 
-export async function downloadEditorImage(p, name) {
-  return (await downloadEditorMedia(p, name)).file;
+export async function downloadEditorImage(p, name, size) {
+  return (await downloadEditorMedia(p, outStem(name), size)).file;
 }
 
-async function downloadEditorMedia(p, name) {
+// The editor's "Download media" menu (mapped 2026-12-21): "1K Original size (1K)" | "2K Upscaled" | "4K Upscaled"
+// (4K is greyed out with an "Upgrade" button on lower plans). Upscales are made on click, so they take longer.
+async function downloadEditorMedia(p, stem, size = "1K") {
+  const want = /^1K$/i.test(size) ? { role: "menuitem", name: "original", regex: true } : { role: "menuitem", name: `^${size}`, regex: true };
   const c = await setDownloads();
   for (let attempt = 0; attempt < 3; attempt++) {
     const before = new Set(readdirSync(DOWNLOAD_DIR));
-    const done = c.waitFor("Browser.downloadProgress", (e) => e.state === "completed" || e.state === "canceled", 90_000).catch(() => null);
+    const done = c.waitFor("Browser.downloadProgress", (e) => e.state === "completed" || e.state === "canceled", 180_000).catch(() => null);
     await p.click({ role: "button", name: "Download media" }, { label: "nút Download" });
-    const original = await p.waitFor({ role: "menuitem", name: "original", regex: true }, 6000);
-    if (original) {
+    const item = await p.waitFor(want, 6000);
+    if (item) {
       await sleep(300);
-      const again = (await p.query({ role: "menuitem", name: "original", regex: true }, false)) || original;
+      const again = (await p.query(want, false)) || item;
+      if (again.disabled) {
+        await p.key("Escape");
+        throw new Error(`Gói Flow hiện tại không cho tải bản ${size}. Chọn kích thước nhỏ hơn.`);
+      }
       await p.clickAt(again.x, again.y);
+    } else if (!/^1K$/i.test(size)) {
+      await p.key("Escape");
+      throw new Error(`Menu tải của Flow không có mục ${size}.`);
     }
-    const ev = await Promise.race([done, sleep(original ? 90_000 : 8000).then(() => null)]);
+    const ev = await Promise.race([done, sleep(item ? 180_000 : 8000).then(() => null)]);
     const file = ev?.filePath && existsSync(ev.filePath) ? ev.filePath : await waitDownloaded(before, 3000);
-    if (file) return saveDownload(file, outStem(name));
+    if (file) return saveDownload(file, stem);
     await p.key("Escape");
     await sleep(1000);
   }
-  throw new Error("Flow đã tách nền nhưng không tải được file về.");
+  throw new Error("Flow đã xử lý xong nhưng không tải được file về.");
+}
+
+// ---------- edit an existing picture in place (Flow's editor: Edit -> "What do you want to change?") ----------
+// Unlike the composer, which treats uploads as ingredients and draws a new scene, the editor redraws the same
+// picture, so composition, camera and shapes stay put. Used to render 3D models / sketches into photos.
+
+export async function editImage({ image, media_id, prompt, name, download_size = "1K", remove_watermark }, onProgress = () => {}) {
+  if (!prompt?.trim()) throw new Error("Thiếu prompt.");
+  const p = await getPage();
+  await ensureRendering(p);
+  onProgress("Mở dự án Flow");
+  await ensureProject(p);
+  const id = await resolveMedia(p, { image, media_id }, onProgress);
+
+  onProgress("Mở trình sửa ảnh");
+  await openEditor(p, id);
+  let download;
+  try {
+    await p.click({ role: "button", name: "Edit", exact: true }, { label: "nút Edit" });
+    const box = { role: "textbox", name: "What do you want to change?" };
+    await p.click(box, { label: "ô nhập yêu cầu sửa ảnh" });
+    await sleep(300);
+    await p.insertText(prompt.replace(/\s*\n+\s*/g, " ").trim());
+    await sleep(600);
+    const start = await p.query({ role: "button", name: "Start generation" }, false);
+    if (!start || start.disabled) throw new Error("Nút Start generation của trình sửa đang tắt: prompt chưa được nhận.");
+    const refusalsBefore = await refusalCount(p);
+    await p.clickAt(start.x, start.y);
+    onProgress("Flow đang vẽ lại ảnh");
+    await waitEditorDone(p, "vẽ lại ảnh", refusalsBefore);
+    await sleep(2000);
+
+    onProgress(download_size === "1K" ? "Tải ảnh về máy" : `Tải bản ${download_size} về máy`);
+    download = await downloadEditorMedia(p, outStem(name || prompt), download_size);
+  } finally {
+    await p.tryClick({ role: "button", name: "Back button to go to previous page" }, 3000);
+    await sleep(1500);
+  }
+  return finishDownloads(p, [download], "image", remove_watermark, onProgress);
 }

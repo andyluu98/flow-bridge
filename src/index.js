@@ -10,12 +10,13 @@ import { submit, wait, listJobs } from "./jobs.js";
 import { saveCharacter, listCharacters } from "./characters.js";
 import { OUTPUT_DIR, getPage } from "./chrome.js";
 
-const server = new McpServer({ name: "flow-bridge", version: "0.2.0" });
+const server = new McpServer({ name: "flow-bridge", version: "0.3.0" });
 
 const text = (obj) => ({ content: [{ type: "text", text: typeof obj === "string" ? obj : JSON.stringify(obj, null, 2) }] });
 const fail = (e) => ({ isError: true, content: [{ type: "text", text: e.message || String(e) }] });
 const MIME = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp" };
 const removeWatermark = z.boolean().optional().describe("Xử lý logo Flow nhìn thấy sau khi tải. Giữ bản gốc và tạo bản _clean nếu nhận diện được logo.");
+const downloadSize = z.enum(["1K", "2K", "4K"]).optional().describe('Kích thước tải về: "1K" bản gốc (mặc định), "2K" hoặc "4K" là bản Flow upscale (4K cần gói Flow cao hơn)');
 
 function withImages(result, show) {
   const out = text(result);
@@ -59,6 +60,7 @@ server.registerTool(
       variants: z.number().int().min(1).max(4).optional().describe("Số ảnh mỗi lượt, 1 đến 4 (mặc định 1)"),
       model: z.string().optional().describe('Model ảnh của Flow; mặc định "latest" (Nano Banana mới nhất)'),
       name: z.string().optional().describe("Tên ngắn đặt cho file ảnh"),
+      download_size: downloadSize,
       remove_watermark: removeWatermark,
       wait_seconds: z.number().int().min(0).max(55).optional().describe("Chờ tối đa bao nhiêu giây (mặc định 45)"),
       show_images: z.boolean().optional().describe("Trả kèm ảnh để Claude xem luôn (mặc định true)"),
@@ -69,6 +71,35 @@ server.registerTool(
       const job = submit(input);
       const res = await wait(job.id, input.wait_seconds ?? 45);
       return withImages(res, input.show_images !== false);
+    } catch (e) {
+      return fail(e);
+    }
+  },
+);
+
+server.registerTool(
+  "flow_edit_image",
+  {
+    description:
+      "Sửa / render lại CHÍNH một tấm ảnh bằng trình Edit của Flow (ô \"What do you want to change?\"), rồi tải về. Khác flow_generate_image: " +
+      "reference_images chỉ là nguyên liệu để Flow vẽ cảnh mới (đổi bố cục, hình khối), còn công cụ này giữ nguyên bố cục, góc máy, " +
+      "hình khối của ảnh gốc. Dùng để render ảnh 3D / phối cảnh kiến trúc / sketch thành ảnh thật, đổi vật liệu, đổi phong cách. " +
+      "Mỗi lượt ra 1 ảnh, cùng tỉ lệ với ảnh gốc. image là ảnh trên máy (ảnh do flow-bridge tạo sẽ dùng lại bản trong Flow). Prompt nên viết tiếng Anh.",
+    inputSchema: {
+      image: z.string().optional().describe("Đường dẫn tuyệt đối tới ảnh cần sửa"),
+      media_id: z.string().optional().describe("Hoặc mã media của ảnh đã có trong dự án Flow"),
+      prompt: z.string().describe("Yêu cầu thay đổi, ví dụ đổi vật liệu, ánh sáng, phong cách; nên dặn giữ nguyên hình khối"),
+      name: z.string().optional().describe("Tên ngắn đặt cho file ảnh"),
+      download_size: downloadSize,
+      remove_watermark: removeWatermark,
+      wait_seconds: z.number().int().min(0).max(55).optional().describe("Chờ tối đa bao nhiêu giây (mặc định 50)"),
+      show_images: z.boolean().optional().describe("Trả kèm ảnh để Claude xem luôn (mặc định true)"),
+    },
+  },
+  async (input) => {
+    try {
+      const job = submit(input, "edit");
+      return withImages(await wait(job.id, input.wait_seconds ?? 50), input.show_images !== false);
     } catch (e) {
       return fail(e);
     }

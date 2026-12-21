@@ -1,5 +1,5 @@
 // One-at-a-time job queue: Flow has one composer, so generations run in order.
-import { generateImage, generateVideo, removeBackground } from "./flow.js";
+import { editImage, generateImage, generateVideo, removeBackground } from "./flow.js";
 import { getCharacter } from "./characters.js";
 
 const jobs = new Map();
@@ -20,10 +20,10 @@ export function buildParams(input) {
   return { ...input, prompt, references, variants: input.variants || 1 };
 }
 
-const RUNNERS = { image: generateImage, video: generateVideo, nobg: removeBackground };
+const RUNNERS = { image: generateImage, video: generateVideo, nobg: removeBackground, edit: editImage };
 
 export function submit(input, kind = "image") {
-  const params = kind === "nobg" ? { ...input } : buildParams(input);
+  const params = kind === "nobg" || kind === "edit" ? { ...input } : buildParams(input);
   const id = `job${++seq}-${Date.now().toString(36)}`;
   const job = { id, status: "queued", progress: "Đang xếp hàng", params, created: Date.now() };
   jobs.set(id, job);

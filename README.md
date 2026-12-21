@@ -31,7 +31,8 @@ First run: call `flow_open` (or `node src/cli.js status`). A Chrome window opens
 |---|---|
 | `flow_status` | Signed in? Which Flow project? Recent jobs |
 | `flow_open` | Open / bring up the Flow Chrome window (to sign in) |
-| `flow_generate_image` | Image from a prompt; optional `reference_images` (product photos, up to 14) or `character`; `aspect_ratio`, `variants` 1-4 |
+| `flow_generate_image` | Image from a prompt; optional `reference_images` (product photos, up to 14) or `character`; `aspect_ratio`, `variants` 1-4, `download_size` 1K/2K/4K |
+| `flow_edit_image` | Redraws one existing picture in Flow's editor (Edit → "What do you want to change?"), keeping its composition, camera and shapes; one result at the source's aspect ratio. Use it to render 3D models, sketches or architectural views into photos. `download_size` 1K/2K/4K |
 | `flow_generate_video` | Clip from a prompt; optional references, `character`, or `start_frame` / `end_frame`; `resolution` 360p/720p; **`max_credits` required** |
 | `flow_remove_background` | Flow's Select → Extract → Remove background; saves a transparent PNG. `target` names the object to keep ("mug", "bottle"), or `point` [x, y] in 0..1 |
 | `flow_character_save` / `flow_characters` | Local character library (reference pictures + description) for consistent faces and outfits |
@@ -49,6 +50,8 @@ node src/cli.js gen "Linh holding the mug in a cafe" --char Linh --ar 4:5
 node src/cli.js video "Slow push-in on a steaming mug" --ar 16:9 --res 360p --max 15
 node src/cli.js nobg ./output/2026-01-01/120000_mug.png --target mug
 node src/cli.js gen "A ceramic mug on a wooden table" --remove-watermark
+node src/cli.js gen "A ceramic mug on a wooden table" --size 2K
+node src/cli.js edit "Render this 3D model as a photo; keep every shape and the camera" --image ./house.png --size 2K
 ```
 
 `FLOW_BRIDGE_DEBUG=1` prints step timings. `node shot.mjs out.jpg` saves a screenshot of the Flow tab.
@@ -57,7 +60,11 @@ Environment: `FLOW_BRIDGE_HOME`, `FLOW_BRIDGE_OUT`, `FLOW_BRIDGE_LIBRARY`, `FLOW
 
 ## Notes and limits
 
-- **Visible watermark**: Pass `remove_watermark: true` to `flow_generate_image`, `flow_generate_video`, or `flow_remove_background`. In the CLI, use `--remove-watermark` with `gen`, `video`, or `nobg`. Set `FLOW_BRIDGE_REMOVE_WATERMARK=1` to enable it by default, and pass `remove_watermark: false` or `--keep-watermark` to override that default for a call.
+- **Reference images vs. editing**: in `flow_generate_image`, `reference_images` are ingredients: Flow draws a new scene from them and may change layout, floors, roofs or camera even when the prompt says not to. To keep a picture's shapes (a 3D model render, a sketch), use `flow_edit_image`.
+- **Download size**: `1K` is the original. `2K` and `4K` are Flow's own upscales from the editor's Download menu, made on demand, so they take a little longer. `4K` is greyed out on lower Flow plans; the tool then stops with an error instead of downloading a smaller file.
+- **Usage limit**: Flow limits how many images an account can make in a period, even at 0 credits. When the editor shows "You've reached your usage limit", `flow_edit_image` and `flow_remove_background` stop with that message.
+
+- **Visible watermark**: Pass `remove_watermark: true` to `flow_generate_image`, `flow_edit_image`, `flow_generate_video`, or `flow_remove_background`. In the CLI, use `--remove-watermark` with `gen`, `edit`, `video`, or `nobg`. Set `FLOW_BRIDGE_REMOVE_WATERMARK=1` to enable it by default, and pass `remove_watermark: false` or `--keep-watermark` to override that default for a call.
 - Watermark processing uses the locally installed FlowZero extension's libraries inside a temporary Chrome context. On Windows, `flow-bridge` searches Chrome's standard profile folders for the extension. Set `FLOW_BRIDGE_WATERMARK_EXTENSION` to the extension's version directory (the folder containing `lib`) to use a specific installation. No extension installation is needed in the `flow-bridge` Chrome profile.
 - The original stays under `output`. If processing succeeds, `files` points to the new `_clean` file in the same format and `watermark` lists the status and original path. Processing targets the visible sparkle and supports source files up to 256 MiB.
 - When a native download is cleaned, its Chrome history entry opens the processed version under the same download name. If the logo cannot be confirmed or cleaning fails, the entry still opens the original. If updating Chrome's copy fails, the `_clean` file remains available under `output` and the result includes `chrome_history_error`.

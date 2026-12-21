@@ -1,6 +1,6 @@
 {
   "name": "flow-bridge",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "MCP server: generate images and videos and remove backgrounds with Google Flow in your own signed-in Chrome window, downloading results automatically",
   "license": "MIT",
   "type": "module",
