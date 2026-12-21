@@ -826,32 +826,41 @@ export async function downloadEditorImage(p, name, size) {
 
 // The editor's "Download media" menu (mapped 2026-12-21): "1K Original size (1K)" | "2K Upscaled" | "4K Upscaled"
 // (4K is greyed out with an "Upgrade" button on lower plans). Upscales are made on click, so they take longer.
+// Plans differ: a higher plan's menu reads "2K Original size (2K)" | "4K Upscaled" | "8K Upscaled". Right after a new
+// version is drawn the menu can still list the old sizes, so a missing size is retried before giving up.
 async function downloadEditorMedia(p, stem, size = "1K") {
-  const want = /^1K$/i.test(size) ? { role: "menuitem", name: "original", regex: true } : { role: "menuitem", name: `^${size}`, regex: true };
+  const sizeRe = new RegExp(`^${size}\\b`, "i");
   const c = await setDownloads();
-  for (let attempt = 0; attempt < 3; attempt++) {
+  let seen = [];
+  for (let attempt = 0; attempt < 4; attempt++) {
     const before = new Set(readdirSync(DOWNLOAD_DIR));
     const done = c.waitFor("Browser.downloadProgress", (e) => e.state === "completed" || e.state === "canceled", 180_000).catch(() => null);
     await p.click({ role: "button", name: "Download media" }, { label: "nút Download" });
-    const item = await p.waitFor(want, 6000);
-    if (item) {
-      await sleep(300);
-      const again = (await p.query(want, false)) || item;
-      if (again.disabled) {
-        await p.key("Escape");
-        throw new Error(`Gói Flow hiện tại không cho tải bản ${size}. Chọn kích thước nhỏ hơn.`);
-      }
-      await p.clickAt(again.x, again.y);
-    } else if (!/^1K$/i.test(size)) {
+    const menu = await p.waitFor({ role: "menuitem" }, 6000);
+    await sleep(500);
+    seen = menu ? await p.names({ role: "menuitem" }) : [];
+    // 1K asks for the original, whatever size the plan gives it.
+    const pick = seen.find((n) => sizeRe.test(n)) || (/^1K$/i.test(size) ? seen.find((n) => /original/i.test(n)) : undefined);
+    if (menu && !pick) {
       await p.key("Escape");
-      throw new Error(`Menu tải của Flow không có mục ${size}.`);
+      await sleep(3000);
+      continue;
     }
-    const ev = await Promise.race([done, sleep(item ? 180_000 : 8000).then(() => null)]);
+    if (pick) {
+      const item = await p.query({ role: "menuitem", name: pick, exact: true }, false);
+      if (item?.disabled) {
+        await p.key("Escape");
+        throw new Error(`Gói Flow hiện tại không cho tải bản ${size}. Chọn kích thước khác (menu có: ${seen.join(" | ")}).`);
+      }
+      if (item) await p.clickAt(item.x, item.y);
+    }
+    const ev = await Promise.race([done, sleep(pick ? 180_000 : 8000).then(() => null)]);
     const file = ev?.filePath && existsSync(ev.filePath) ? ev.filePath : await waitDownloaded(before, 3000);
     if (file) return saveDownload(file, stem);
     await p.key("Escape");
     await sleep(1000);
   }
+  if (seen.length && !seen.some((n) => sizeRe.test(n))) throw new Error(`Menu tải của Flow không có mục ${size} (menu có: ${seen.join(" | ")}).`);
   throw new Error("Flow đã xử lý xong nhưng không tải được file về.");
 }
 

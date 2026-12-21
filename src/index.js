@@ -16,7 +16,7 @@ const text = (obj) => ({ content: [{ type: "text", text: typeof obj === "string"
 const fail = (e) => ({ isError: true, content: [{ type: "text", text: e.message || String(e) }] });
 const MIME = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp" };
 const removeWatermark = z.boolean().optional().describe("Xử lý logo Flow nhìn thấy sau khi tải. Giữ bản gốc và tạo bản _clean nếu nhận diện được logo.");
-const downloadSize = z.enum(["1K", "2K", "4K"]).optional().describe('Kích thước tải về: "1K" bản gốc (mặc định), "2K" hoặc "4K" là bản Flow upscale (4K cần gói Flow cao hơn)');
+const downloadSize = z.enum(["1K", "2K", "4K", "8K"]).optional().describe('Kích thước tải về theo menu Download của Flow: "1K" là bản gốc (mặc định); 2K, 4K, 8K là bản gốc hoặc bản upscale tùy gói Flow');
 
 function withImages(result, show) {
   const out = text(result);
