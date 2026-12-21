@@ -89,7 +89,8 @@ async function ensureProject(p) {
     }
     url = await p.url();
   }
-  const root = url.match(/^https:\/\/[^/]+\/project\/[0-9a-f-]{36}/)?.[0];
+  // A second signed-in Google account lives under /u/<n>/ (e.g. https://flow.google.com/u/1/project/<id>).
+  const root = url.match(/^https:\/\/[^/]+(?:\/u\/\d+)?\/project\/[0-9a-f-]{36}/)?.[0];
   if (root) {
     if (new URL(url).pathname !== new URL(root).pathname) await navigate(p, withEn(root));
     saveState({ projectUrl: root });
